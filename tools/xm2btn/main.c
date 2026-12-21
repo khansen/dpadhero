@@ -18,11 +18,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <assert.h>
 
 #include "xm.h"
 
-extern void convert_xm_to_btn(const struct xm *, const char *, FILE *);
+extern int convert_xm_to_btn(const struct xm *, const char *, FILE *);
 
 static char program_version[] = "xm2btn 1.0";
 
@@ -101,29 +100,31 @@ int main(int argc, char *argv[])
 
     {
         struct xm xm;
-        FILE *out;
-        if (!output_filename)
-            out = stdout;
-        else {
-            out = fopen(output_filename, "wt");
-            if (!out) {
-                fprintf(stderr, "xm2btn: failed to open `%s' for writing\n", output_filename);
-                return(-1);
-            }
+        FILE *in = fopen(input_filename, "rb");
+        FILE *out = stdout;
+        int result;
+        if (!in) {
+            fprintf(stderr, "xm2btn: cannot read %s\n", input_filename);
+            return 1;
         }
-
-        {
-            FILE *in;
-            in = fopen(input_filename, "rb");
-            if (!in) {
-                fprintf(stderr, "xm2btn: failed to open `%s' for reading\n", input_filename);
-                return(-1);
+        result = xm_read(in, &xm);
+        fclose(in);
+        if (result != XM_NO_ERROR) {
+            fprintf(stderr, "xm2btn: invalid XM file %s (error %d)\n", input_filename, result);
+            return 1;
+        }
+        if (xm.header.channel_count < 7) {
+            fprintf(stderr, "xm2btn: expected at least 7 channels\n");
+            xm_destroy(&xm);
+            return 1;
+        }
+        if (output_filename) {
+            if (!strcmp(input_filename, output_filename) ||
+                !(out = fopen(output_filename, "w"))) {
+                fprintf(stderr, "xm2btn: cannot write %s\n", output_filename);
+                xm_destroy(&xm);
+                return 1;
             }
-            if (verbose)
-                fprintf(stdout, "Reading `%s'...\n", input_filename);
-            xm_read(in, &xm);
-            if (verbose)
-                fprintf(stdout, "OK.\n");
         }
 
         if (verbose)
@@ -141,13 +142,28 @@ int main(int argc, char *argv[])
             else
                 len = last_dot - input_filename;
             prefix = (char *)malloc(len + 2);
+            if (!prefix) {
+                xm_destroy(&xm);
+                if (out != stdout)
+                    fclose(out);
+                return 1;
+            }
             prefix[len] = '_';
             prefix[len+1] = '\0';
-            strncpy(prefix, input_filename, len);
+            memcpy(prefix, input_filename, len);
 
-            convert_xm_to_btn(&xm, prefix, out);
+            result = convert_xm_to_btn(&xm, prefix, out);
 
             free(prefix);
+        }
+        if (ferror(out))
+            result = 1;
+        if ((out == stdout ? fflush(out) : fclose(out)) != 0)
+            result = 1;
+        if (result) {
+            fprintf(stderr, "xm2btn: button data conversion failed\n");
+            xm_destroy(&xm);
+            return 1;
         }
 
         if (verbose)
