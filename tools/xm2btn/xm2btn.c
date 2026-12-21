@@ -22,7 +22,7 @@
 
 #include "xm.h"
 
-void convert_xm_to_btn(const struct xm *, const char *, FILE *);
+int convert_xm_to_btn(const struct xm *, const char *, FILE *);
 
 static unsigned char note_to_type(unsigned char note)
 {
@@ -60,12 +60,12 @@ static unsigned char note_to_type(unsigned char note)
   Converts the given \a xm to D-Pad hero button data; writes the 6502
   assembly language representation of the song to \a out.
 */
-void convert_xm_to_btn(const struct xm *xm, const char *label_prefix, FILE *out)
+int convert_xm_to_btn(const struct xm *xm, const char *label_prefix, FILE *out)
 {
     int pass;
     static const int chunk_count = 38;
     int chunk_length;
-    int pos, length;
+    int pos = 0, length;
     int channel = 5;
     /* The 1st pass counts the number of items */
     /* The 2nd pass outputs the data */
@@ -75,7 +75,8 @@ void convert_xm_to_btn(const struct xm *xm, const char *label_prefix, FILE *out)
         if (pass == 1) {
             length = pos;
             chunk_length = length / chunk_count;
-            assert(chunk_length < 256);
+            if (chunk_length >= 256)
+                return 1;
             fprintf(out, ".db $%.2X,$%.2X\n", xm->header.default_tempo + 1, chunk_length);
         }
         pos = 0;
@@ -121,6 +122,7 @@ void convert_xm_to_btn(const struct xm *xm, const char *label_prefix, FILE *out)
     }
     /* End of button data */
     fprintf(out, ".db $00\n");
+    return 0;
 }
 
 /*
